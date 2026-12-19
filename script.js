@@ -30,10 +30,19 @@ function createProjectCard(repository, index) {
   const image = document.createElement("img");
   image.alt = "";
   image.loading = "lazy";
-  image.addEventListener("error", () => {
+  image.addEventListener("error", async () => {
+    if (image.dataset.bannerSource === "social") {
+      image.dataset.bannerSource = "readme";
+      const readmeImage = await getRepositoryReadmeImage(repository);
+      if (readmeImage) {
+        image.src = readmeImage;
+        return;
+      }
+    }
+
     banner.classList.add("project-banner-fallback");
     image.remove();
-  }, { once: true });
+  });
   image.addEventListener("load", () => {
     banner.classList.remove("project-banner-fallback");
   }, { once: true });
@@ -42,6 +51,9 @@ function createProjectCard(repository, index) {
   bannerLabel.className = "project-banner-label";
   bannerLabel.textContent = repository.language || "OPEN SOURCE";
   banner.append(image, bannerLabel);
+  const imageVersion = Date.parse(repository.updated_at).toString(36);
+  image.dataset.bannerSource = "social";
+  image.src = `https://opengraph.githubassets.com/${imageVersion}/${encodeURIComponent(repository.owner.login)}/${encodeURIComponent(repository.name)}`;
 
   const content = document.createElement("div");
   content.className = "project-card-content";
@@ -123,23 +135,19 @@ function extractReadmeImage(markdown, readmeUrl) {
   return null;
 }
 
-async function loadRepositoryBanner(repository, banner, image) {
-  if (!repository.description?.trim()) return;
+async function getRepositoryReadmeImage(repository) {
+  if (!repository.description?.trim()) return null;
 
   const branch = repository.default_branch.split("/").map(encodeURIComponent).join("/");
   const readmeUrl = `https://raw.githubusercontent.com/${encodeURIComponent(repository.owner.login)}/${encodeURIComponent(repository.name)}/${branch}/README.md`;
 
   try {
     const response = await fetch(readmeUrl);
-    if (!response.ok) return;
+    if (!response.ok) return null;
 
-    const imageUrl = extractReadmeImage(await response.text(), readmeUrl);
-    if (!imageUrl) return;
-
-    banner.append(image);
-    image.src = imageUrl;
+    return extractReadmeImage(await response.text(), readmeUrl);
   } catch {
-    // Keep the designed banner when a README image is unavailable.
+    return null;
   }
 }
 
@@ -177,9 +185,8 @@ async function renderRepositories() {
   try {
     const repositories = await fetchRepositories();
     repositories.forEach((repository, index) => {
-      const { card, banner, image } = createProjectCard(repository, index);
+      const { card } = createProjectCard(repository, index);
       projectGrid.append(card);
-      loadRepositoryBanner(repository, banner, image);
     });
 
     const count = repositories.length;
